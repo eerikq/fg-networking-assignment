@@ -21,7 +21,8 @@ namespace NetworkTankArena.Networking
         [SerializeField] private Transform damageTargetSpawn;
         [SerializeField] private ushort port = 7777;
         [SerializeField] private NetworkMatchState matchStatePrefab;
-
+        [SerializeField] private NetworkShieldPickup shieldPickupPrefab;
+        [SerializeField] private GameObject[] shieldPickupSpawnpoints;
 
         private readonly Dictionary<ulong, int> spawnSlots = new Dictionary<ulong, int>();
         private NetworkTankController localPlayer;
@@ -84,6 +85,8 @@ namespace NetworkTankArena.Networking
                 !damageTargetPrefab.TryGetComponent(out NetworkObject _) || damageTargetSpawn == null ||
                 !TankMath.IsFinite(damageTargetSpawn.position) || !TankMath.IsFinite(damageTargetSpawn.eulerAngles.y) ||
                 !networkManager.NetworkConfig.Prefabs.Contains(damageTargetPrefab.gameObject) ||
+                matchStatePrefab == null || !matchStatePrefab.TryGetComponent(out NetworkObject _) ||
+                !networkManager.NetworkConfig.Prefabs.Contains(matchStatePrefab.gameObject) ||
                 !networkManager.NetworkConfig.PlayerPrefab.TryGetComponent(out NetworkTransform rootTransform) ||
                 rootTransform.AuthorityMode != NetworkTransform.AuthorityModes.Server)
             {
@@ -93,27 +96,55 @@ namespace NetworkTankArena.Networking
                     "on a client-server NetworkManager. See docs/NETWORK_COMBAT.md.", this);
                 return;
             }
+            
+            if (shieldPickupPrefab != null)
+            {
+                bool validSpawns = shieldPickupSpawnpoints != null && shieldPickupSpawnpoints.Length > 0;
+                if (validSpawns) {
+                    foreach (GameObject spawnpoint in shieldPickupSpawnpoints) {
+                        if (spawnpoint == null || !TankMath.IsFinite(spawnpoint.transform.position) || !TankMath.IsFinite(spawnpoint.transform.eulerAngles.y)) {
+                            validSpawns = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (!shieldPickupPrefab.enabled || !shieldPickupPrefab.gameObject.activeSelf || !shieldPickupPrefab.TryGetComponent(out NetworkObject _) ||
+                    !networkManager.NetworkConfig.Prefabs.Contains(shieldPickupPrefab.gameObject) || !validSpawns)
+                {
+                    status = "Shield pickup setup is incomplete; see the Console.";
+                    Debug.LogError("Register the Shield Pickup prefab in DefaultNetworkPrefabs and assign at least one valid spawn Transform.", this);
+                    return;
+                }
+            }
+            else {
+                Debug.LogWarning("No shieldPickupPrefab assigned on LocalNetworkSession; starting without shield pickups.", this);
+            }
 
             ClearLocalPlayer();
             spawnSlots.Clear();
             networkManager.NetworkConfig.ConnectionApproval = true;
             networkManager.ConnectionApprovalCallback = ApproveConnection;
             transport.SetConnectionData("127.0.0.1", port, "127.0.0.1");
-            bool started = host
-                ? networkManager.StartHost()
-                : networkManager.StartClient();
+            bool started = host ? networkManager.StartHost() : networkManager.StartClient();
             
-            if (started && host)
-            {
+            if (started && host) {
                 // Exactly one server-owned target per new Host session. Clients receive this spawn
                 // and its current NetworkVariables, including on a later connection.
-                NetworkDamageTestTarget target = Instantiate(damageTargetPrefab, damageTargetSpawn.position,
-                    Quaternion.Euler(0f, damageTargetSpawn.eulerAngles.y, 0f));
+                NetworkDamageTestTarget target = Instantiate(damageTargetPrefab, damageTargetSpawn.position, Quaternion.Euler(0f, damageTargetSpawn.eulerAngles.y, 0f));
                 target.NetworkObject.Spawn();
 
-                matchStatePrefab = Instantiate(matchStatePrefab);
-                matchStatePrefab.NetworkObject.Spawn();
+                NetworkMatchState matchState = Instantiate(matchStatePrefab);
+                matchState.NetworkObject.Spawn();
+                
+                if (shieldPickupPrefab != null && shieldPickupSpawnpoints != null) {
+                    foreach (GameObject marker in shieldPickupSpawnpoints) {
+                        NetworkShieldPickup pickup = Instantiate(shieldPickupPrefab, marker.transform.position, Quaternion.Euler(0f, marker.transform.eulerAngles.y, 90f));
+                        pickup.NetworkObject.Spawn();
+                    }
+                }
             }
+            
             status = started ? (host ? $"Hosting on localhost:{port}." : "Connecting to localhost...") : "Session could not start.";
         }
 

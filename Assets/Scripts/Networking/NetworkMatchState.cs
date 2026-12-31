@@ -79,12 +79,27 @@ namespace NetworkTankArena.Networking
         }
 
 
-        private void OnGUI()
-        {
-            if (!IsSpawned || !IsClient)
+        private void OnGUI() {
+            if (!IsSpawned || !IsClient) {
                 return;
+            }
 
-            GUI.Box(new Rect(12f, 225f, 300f, 42f), $"Match Phase: {Phase}");
+            const float width = 280f;
+            float x = Mathf.Max(320f, Screen.width - width - 12f);
+
+            GUILayout.BeginArea(new Rect(x, 12f, width, 64f), GUI.skin.box);
+
+            var tanks = NetworkTankController.ActiveTanks;
+            tanks.RemoveAll(t => t == null || !t.IsSpawned);
+            tanks.Sort((a, b) => a.OwnerClientId.CompareTo(b.OwnerClientId));
+
+            foreach (NetworkTankController tank in tanks) {
+                string label = tank.IsOwner ? $"Player {tank.OwnerClientId} (You)" : $"Player {tank.OwnerClientId}";
+                string state = tank.IsDead ? " [RESPAWNING]" : (tank.HasShield ? " [SHIELD]" : "");
+                GUILayout.Label($"{label}: {tank.Score}{state}");
+            }
+
+            GUILayout.EndArea();
         }
     }
 }
